@@ -1,0 +1,27 @@
+# Windows runtime backups, state & logs
+*.log
+*.bak
+*.tmp
+*.zip
+*.tar.gz
+stage0-*.json
+renamed-adapters.json
+guard-manifest.json
+uwp-added.txt
+chrome-local-state*.json
+autotun-state*.json
+autotun-recovery*.json
+rollback-recovery/
+
+# Local / personal Mihomo overrides (never commit real Tailnets or secrets)
+dual-nic-roaming.yaml
+dual-nic-roaming.local.yaml
+*.local.yaml
+*.personal.yaml
+.env
+.env.*
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini

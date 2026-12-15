@@ -1,0 +1,7 @@
+# Preserve LF for macOS/Unix shell scripts & LaunchAgent plists regardless of clone OS
+*.sh text eol=lf
+*.plist text eol=lf
+*.ps1 text eol=crlf
+*.vbs text eol=crlf
+*.yaml text eol=lf
+*.template text eol=lf

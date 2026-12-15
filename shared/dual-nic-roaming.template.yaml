@@ -1,0 +1,246 @@
+# ==============================================================================
+# [Cross-Platform Template] Dual-NIC Roaming Split-Routing Mihomo Configuration
+# 跨平台通用 Mihomo 模板（请先按系统替换下方的物理网卡占位符！）
+#
+# - Windows 用户：建议直接使用预填好默认规则的 ../windows/mihomo/dual-nic-roaming.windows.yaml
+# - macOS 用户：请参考 ../macos/mihomo/dual-nic-roaming.macos.yaml.template
+#
+# 必须替换的 2 个关键占位符（在 proxies 段）：
+#   1. __WIFI_INTERFACE__        -> Windows 常见 "Wi-Fi" / "WLAN"；macOS 常见 "en0"
+#   2. __ROAMING_USB_INTERFACE__ -> Windows 本套件默认 "iPhone-Roaming"；macOS 常见 "en5"（通过 networksetup -listallhardwareports 查询）
+#
+# Tailscale 注意：
+#   tun.route-exclude-address 已排除 100.64.0.0/10 与 fd7a:115c:a1e0::/48，
+#   且规则默认优先放行 *.ts.net / Tailscale CIDR。如需固定出口网卡名，可再填 __TAILSCALE_INTERFACE__。
+# ==============================================================================
+
+mixed-port: 7897
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+find-process-mode: strict
+tcp-concurrent: true
+
+geodata-mode: true
+geodata-loader: memconservative
+geo-auto-update: false
+geox-url:
+  geoip: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
+  geosite: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
+
+tun:
+  enable: true
+  stack: mixed
+  auto-route: true
+  strict-route: false
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  route-exclude-address:
+    - 100.64.0.0/10
+    - fd7a:115c:a1e0::/48
+    - 192.168.0.0/16
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  sniff:
+    TLS:
+      ports: [443, 8443]
+    HTTP:
+      ports: [80, 8080-8880]
+    QUIC:
+      ports: [443, 8443]
+
+dns:
+  enable: true
+  ipv6: false
+  respect-rules: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "*.localhost"
+    - "*.ts.net"
+    - "+.ts.net"
+    # Optional: add your custom MagicDNS tailnet & LAN hostnames below
+    # - "your-tailnet.ts.net"
+    # - "+.your-tailnet.ts.net"
+    # - "your-workstation-hostname"
+    - "localhost.ptlogin2.qq.com"
+    - "localhost.sec.qq.com"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+    - "time.*.com"
+    - "ntp.*.com"
+    - "+.stun.*.*"
+    - "+.stun.*.*.*"
+    - "+.stun.*.*.*.*"
+    - "geosite:private"
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver: &wifi_doh
+    - https://223.5.5.5/dns-query#WIFI_DIRECT
+    - https://223.6.6.6/dns-query#WIFI_DIRECT
+  nameserver-policy:
+    # Optional: replace with your custom Tailnet domain if needed
+    # "+.your-tailnet.ts.net":
+    #   - udp://100.100.100.100:53#TAILSCALE_DIRECT
+    "+.ts.net":
+      - udp://100.100.100.100:53#TAILSCALE_DIRECT
+    "geosite:private": system
+
+    # Large OS/IDE/Cloud updates via domestic Wi-Fi DoH
+    "update.googleapis.com": *wifi_doh
+    "+.dl.google.com": *wifi_doh
+    "+.gvt1.com": *wifi_doh
+    "+.gvt2.com": *wifi_doh
+    "update.code.visualstudio.com": *wifi_doh
+    "vscode.download.prss.microsoft.com": *wifi_doh
+    "az764295.vo.msecnd.net": *wifi_doh
+    "+.vscode-cdn.net": *wifi_doh
+    "geosite:cn,microsoft,apple,steam": *wifi_doh
+
+    # Overseas AI / Developer / Allowed SaaS via iPhone USB Roaming DoH
+    "marketplace.visualstudio.com": &roaming_doh
+      - https://1.1.1.1/dns-query#ROAMING_USB
+      - https://1.0.0.1/dns-query#ROAMING_USB
+    "+.vsassets.io": *roaming_doh
+    "geosite:github": *roaming_doh
+    "geosite:google,youtube,netflix,openai,anthropic,discord": *roaming_doh
+    "+.claude.ai": *roaming_doh
+    "+.chatgpt.com": *roaming_doh
+    "+.googleapis.com": *roaming_doh
+    "+.gstatic.com": *roaming_doh
+    "+.googleusercontent.com": *roaming_doh
+    "+.googlevideo.com": *roaming_doh
+    "+.nflxvideo.net": *roaming_doh
+    "+.1e100.net": *roaming_doh
+    "+.stackoverflow.com": *roaming_doh
+    "+.wikipedia.org": *roaming_doh
+    "+.wikimedia.org": *roaming_doh
+    "+.reddit.com": *roaming_doh
+    "+.redd.it": *roaming_doh
+    "+.x.com": *roaming_doh
+    "+.twitter.com": *roaming_doh
+    "+.twimg.com": *roaming_doh
+    "+.whatsapp.com": *roaming_doh
+    "+.whatsapp.net": *roaming_doh
+    "+.slack.com": *roaming_doh
+    "+.linkedin.com": *roaming_doh
+
+proxies:
+  - name: "WIFI_DIRECT"
+    type: direct
+    interface-name: "__WIFI_INTERFACE__"
+    ip-version: ipv4-prefer
+    udp: true
+
+  - name: "ROAMING_USB"
+    type: direct
+    interface-name: "__ROAMING_USB_INTERFACE__"
+    ip-version: ipv4
+    udp: true
+
+  - name: "TAILSCALE_DIRECT"
+    type: direct
+    # Optional: set to "Tailscale" on Windows; on macOS keep route-exclude-address + DIRECT fallback
+    # interface-name: "__TAILSCALE_INTERFACE__"
+    ip-version: ipv4-prefer
+    udp: true
+
+proxy-groups:
+  - name: "OVERSEAS"
+    type: select
+    proxies:
+      - ROAMING_USB
+      - WIFI_DIRECT
+
+  - name: "MEDIA_HIGH_BW"
+    type: select
+    proxies:
+      - ROAMING_USB
+      - REJECT
+
+  - name: "GDRIVE_HIGH_BW"
+    type: select
+    proxies:
+      - ROAMING_USB
+      - REJECT
+
+rules:
+  # Tailscale & Private LAN always stay local/direct
+  - IP-CIDR,100.64.0.0/10,TAILSCALE_DIRECT,no-resolve
+  - IP-CIDR6,fd7a:115c:a1e0::/48,TAILSCALE_DIRECT,no-resolve
+  - DOMAIN-SUFFIX,ts.net,TAILSCALE_DIRECT
+  - GEOSITE,private,DIRECT
+  - GEOIP,private,DIRECT,no-resolve
+
+  # Add OS-specific PROCESS-NAME rules here if needed (see windows/ or macos/ profiles)
+
+  # High-bandwidth downloads / updates pinned to Wi-Fi
+  - DOMAIN,update.googleapis.com,WIFI_DIRECT
+  - DOMAIN-SUFFIX,gvt1.com,WIFI_DIRECT
+  - DOMAIN-SUFFIX,gvt2.com,WIFI_DIRECT
+  - DOMAIN-SUFFIX,dl.google.com,WIFI_DIRECT
+  - DOMAIN,update.code.visualstudio.com,WIFI_DIRECT
+  - DOMAIN,vscode.download.prss.microsoft.com,WIFI_DIRECT
+  - DOMAIN,az764295.vo.msecnd.net,WIFI_DIRECT
+  - DOMAIN-SUFFIX,vscode-cdn.net,WIFI_DIRECT
+
+  # Overseas developer registries & extensions
+  - DOMAIN,marketplace.visualstudio.com,OVERSEAS
+  - DOMAIN-SUFFIX,vsassets.io,OVERSEAS
+  - GEOSITE,github,OVERSEAS
+
+  # Domestic & Microsoft / Apple / Steam CDN
+  - GEOSITE,cn,WIFI_DIRECT
+  - GEOSITE,microsoft,WIFI_DIRECT
+  - DOMAIN-SUFFIX,sharepoint.com,WIFI_DIRECT
+  - DOMAIN-SUFFIX,onedrive.live.com,WIFI_DIRECT
+  - DOMAIN-SUFFIX,onedrive.cloud.microsoft,WIFI_DIRECT
+  - GEOSITE,apple,WIFI_DIRECT
+  - GEOSITE,steam,WIFI_DIRECT
+
+  # High-bandwidth optional switches
+  - GEOSITE,youtube,MEDIA_HIGH_BW
+  - DOMAIN-SUFFIX,googlevideo.com,MEDIA_HIGH_BW
+  - GEOSITE,netflix,MEDIA_HIGH_BW
+  - DOMAIN-SUFFIX,nflxvideo.net,MEDIA_HIGH_BW
+  - DOMAIN-SUFFIX,drive.google.com,GDRIVE_HIGH_BW
+  - DOMAIN-SUFFIX,drive.googleapis.com,GDRIVE_HIGH_BW
+  - DOMAIN-SUFFIX,drive.usercontent.google.com,GDRIVE_HIGH_BW
+  - DOMAIN-REGEX,^doc-.*\.googleusercontent\.com$,GDRIVE_HIGH_BW
+
+  # Overseas AI / Search / Social
+  - GEOSITE,google,OVERSEAS
+  - GEOSITE,openai,OVERSEAS
+  - GEOSITE,anthropic,OVERSEAS
+  - GEOSITE,discord,OVERSEAS
+  - DOMAIN-SUFFIX,claude.ai,OVERSEAS
+  - DOMAIN-SUFFIX,chatgpt.com,OVERSEAS
+  - DOMAIN-SUFFIX,googleapis.com,OVERSEAS
+  - DOMAIN-SUFFIX,gstatic.com,OVERSEAS
+  - DOMAIN-SUFFIX,googleusercontent.com,OVERSEAS
+  - DOMAIN-SUFFIX,1e100.net,OVERSEAS
+  - DOMAIN-SUFFIX,stackoverflow.com,OVERSEAS
+  - DOMAIN-SUFFIX,wikipedia.org,OVERSEAS
+  - DOMAIN-SUFFIX,wikimedia.org,OVERSEAS
+  - DOMAIN-SUFFIX,reddit.com,OVERSEAS
+  - DOMAIN-SUFFIX,redd.it,OVERSEAS
+  - DOMAIN-SUFFIX,x.com,OVERSEAS
+  - DOMAIN-SUFFIX,twitter.com,OVERSEAS
+  - DOMAIN-SUFFIX,twimg.com,OVERSEAS
+  - DOMAIN-SUFFIX,whatsapp.com,OVERSEAS
+  - DOMAIN-SUFFIX,whatsapp.net,OVERSEAS
+  - DOMAIN-SUFFIX,slack.com,OVERSEAS
+  - DOMAIN-SUFFIX,linkedin.com,OVERSEAS
+
+  - GEOIP,cn,WIFI_DIRECT,no-resolve
+  - MATCH,WIFI_DIRECT
