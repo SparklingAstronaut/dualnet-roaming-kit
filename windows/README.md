@@ -75,6 +75,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\admin-stage3-commit.ps1
 该脚本会：
 - 将主 Wi-Fi `InterfaceMetric` 设为 `10`、`iPhone-Roaming` 设为 `500`
 - 动态探测本机已安装的更新器 / 高带宽客户端，创建带确定性清单（`guard-manifest.json`）的 `DualNet-RoamingGuard` 出站阻止规则
+- 默认关闭当前电源方案的「USB 选择性暂停」，并在 `iPhone-Roaming` 网卡注册表写入 `PnPCapabilities = 24` 以防止 `Apple Mobile Device Ethernet` 旧驱动休眠断流（先备份原始电源与注册表值到 `stage3-usb-power.json` 供回滚还原；如不需要可加 `-SkipUsbPowerFix`）
 
 ### 第 4 步：安装无感后台 Auto-TUN 引擎（普通用户 PowerShell，无需管理员）
 
@@ -103,6 +104,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autotun.ps1
 | **Tailscale 远程桌面（RDP / SSH / Moonlight）** | 在 `100.64.0.0/10` / `*.ts.net` 直连规则下**全天候直走物理网卡 / Tailscale 网卡**，插不插手机、开不开 TUN 都不受影响。 |
 | **开国内游戏加速器（UU / 雷神 / 奇游等）或机场客户端** | 本系统仅在你插入手机且激活 `DualNet` Profile 时拉起 Clash Verge TUN。需要开游戏加速器或第三方机场时，请先**拔掉 iPhone 数据线**或临时禁用 `DualNet-AutoTun-*` 任务，避免多个虚拟网卡（Wintun / LSP / WFP）同时接管路由冲突。 |
 | **YouTube / Netflix / Google Drive 大流量控制** | 在 Clash Verge Profile 的策略组界面直接切换：`MEDIA_HIGH_BW` 或 `GDRIVE_HIGH_BW` 可随时在 `ROAMING_USB` 与 `REJECT` 间切换。 |
+
+---
+
+## 常见问题排障（Troubleshooting）
+
+1. **插上 iPhone USB 几分钟后突然断流，或提示「无 Internet 连接」**：
+   - 苹果随老版驱程带的 `netaapl64.sys`（2013）在 Windows 开启「USB 选择性暂停」或网卡省电后会睡死，严重时拔线后系统仍残留“假在线”僵尸网卡导致继续插拔无响应。
+   - **解决**：新版 `admin-stage3-commit.ps1` 已自动禁用 USB 选择性暂停并设置 `PnPCapabilities = 24`；如果驱动已经卡死在内核中，先**重启一次电脑**即可彻底清除僵尸状态。另建议在微软商店安装 **Apple Devices（Apple 设备）** 更新配套组件。
+2. **插着 USB 线却认不到 `iPhone-Roaming`，或设备管理器显示被禁用（错误代码 22）**：
+   - 可在管理员 PowerShell 中重新启用设备并重跑对账：
+     ```powershell
+     Get-PnpDevice -PresentOnly | Where-Object { $_.FriendlyName -eq 'Apple Mobile Device Ethernet' } | Enable-PnpDevice -Confirm:$false
+     powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\dualnet-backup\DualNet-AutoTun.ps1" -Mode Reconcile
+     ```
+3. **切勿同时用「Wi-Fi + USB」连接同一部 iPhone 热点**：
+   - 电脑 Wi-Fi 连到手机热点的同时又插着同一部手机的 USB 热点时，两张网卡会拿到同一网段（`172.20.10.x/28`）和相同网关，此时指定从 `iPhone-Roaming` 出站的海外流量会超时黑洞（表现为“只能上内网、上不了外网”）。
+   - **正确做法**：没有独立家用/办公 Wi-Fi 时，**直接拔掉 USB 线**，仅用电脑 Wi-Fi 连手机热点上网（Auto-TUN 会自动关闭 TUN）；回到有独立 Wi-Fi 的环境后再将 Wi-Fi 切回国内路由并插回 USB 线。
+4. **能否反过来（内网走有线网线，外网漫游走手机 Wi-Fi 热点）？**：
+   - 原理上可行（将 Mihomo 配置中的物理网卡与跃点调换，并让 Auto-TUN 改为检测网线 + 热点 SSID 白名单），但 Windows 防火墙**无法按单个 Wi-Fi SSID 隔离封禁**（封整张 `Wi-Fi` 会影响出门连普通免费 Wi-Fi），只能退而依赖针对热点 SSID 开启「按流量计费」和 Mihomo 进程规则。因此本仓库主推方案仍为「独立国内网络 + 专用 `iPhone-Roaming` USB 漫游网卡」。
 
 ---
 

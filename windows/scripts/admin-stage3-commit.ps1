@@ -1,6 +1,7 @@
 param(
     [string]$BackupDir = (Join-Path $env:USERPROFILE 'dualnet-backup'),
-    [string]$WifiAdapterName = ''
+    [string]$WifiAdapterName = '',
+    [switch]$SkipUsbPowerFix
 )
 
 $ErrorActionPreference = 'Stop'
@@ -305,6 +306,72 @@ try {
         }
     }
     Write-ManifestAtomic -Path $manifestPath -Ids $preallocatedNewNames
+
+    # 7. Disable USB Selective Suspend & Apple USB Ethernet PnP power-off (prevents netaapl64.sys ~3-min sleep drop)
+    if (-not $SkipUsbPowerFix) {
+        $usbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
+        $usbSetting  = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+        $usbSnapPath = Join-Path $bk 'stage3-usb-power.json'
+        $appleGuidStr = $apple.InterfaceGuid.ToString('B').ToUpperInvariant()
+        $nicClassRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+        $adapterRegKey = Get-ChildItem -Path $nicClassRoot -ErrorAction SilentlyContinue | Where-Object {
+            $p = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+            $p -and $p.NetCfgInstanceId -and ([string]$p.NetCfgInstanceId).ToUpperInvariant() -eq $appleGuidStr
+        } | Select-Object -First 1
+
+        if (-not (Test-Path -LiteralPath $usbSnapPath)) {
+            $schemeGuid = $null
+            $schemeOut = (& powercfg.exe /getactivescheme 2>&1) -join "`n"
+            if ($LASTEXITCODE -eq 0 -and $schemeOut -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') {
+                $schemeGuid = $matches[1]
+            }
+            $qOut = (& powercfg.exe /q SCHEME_CURRENT $usbSubgroup $usbSetting 2>&1) -join "`n"
+            $hexMatches = [regex]::Matches($qOut, '0x[0-9a-fA-F]{8}')
+            $priorAc = $null
+            $priorDc = $null
+            if ($LASTEXITCODE -eq 0 -and $hexMatches.Count -ge 2) {
+                $priorAc = [Convert]::ToInt32($hexMatches[$hexMatches.Count - 2].Value, 16)
+                $priorDc = [Convert]::ToInt32($hexMatches[$hexMatches.Count - 1].Value, 16)
+            }
+            $pnpExisted = $false
+            $pnpVal = $null
+            if ($adapterRegKey) {
+                $regObj = Get-ItemProperty -LiteralPath $adapterRegKey.PSPath -ErrorAction SilentlyContinue
+                if ($regObj -and (@($regObj.PSObject.Properties.Name) -contains 'PnPCapabilities')) {
+                    $pnpExisted = $true
+                    $pnpVal = [int]$regObj.PnPCapabilities
+                }
+            }
+            $usbSnap = [ordered]@{
+                CreatedUtc             = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+                SchemeGuid             = $schemeGuid
+                PriorAcIndex           = $priorAc
+                PriorDcIndex           = $priorDc
+                NetCfgInstanceId       = $appleGuidStr
+                AdapterRegPath         = if ($adapterRegKey) { $adapterRegKey.PSPath } else { $null }
+                PnPCapabilitiesExisted = $pnpExisted
+                PriorPnPCapabilities   = $pnpVal
+            }
+            $usbTmp = "$usbSnapPath.tmp"
+            [System.IO.File]::WriteAllText($usbTmp, (ConvertTo-Json -InputObject $usbSnap -Depth 4), [System.Text.UTF8Encoding]::new($false))
+            Move-Item -Path $usbTmp -Destination $usbSnapPath -Force -ErrorAction Stop
+        }
+
+        & powercfg.exe /setacvalueindex SCHEME_CURRENT $usbSubgroup $usbSetting 0 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setacvalueindex failed (exit=$LASTEXITCODE)." }
+        & powercfg.exe /setdcvalueindex SCHEME_CURRENT $usbSubgroup $usbSetting 0 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setdcvalueindex failed (exit=$LASTEXITCODE)." }
+        & powercfg.exe /setactive SCHEME_CURRENT | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive failed (exit=$LASTEXITCODE)." }
+
+        if ($adapterRegKey) {
+            Set-ItemProperty -LiteralPath $adapterRegKey.PSPath -Name 'PnPCapabilities' -Value 24 -Type DWord -ErrorAction Stop
+            Write-Output "Disabled USB Selective Suspend (AC/DC=0) and set PnPCapabilities=24 on $($adapterRegKey.PSChildName). Note: replug iPhone USB or reboot once for PnPCapabilities to take effect."
+        } else {
+            Write-Output "Disabled USB Selective Suspend (AC/DC=0); skipped PnPCapabilities (no matching registry key for $appleGuidStr)."
+        }
+    }
+
     Write-Output 'STAGE3_ADMIN_OK'
 } finally {
     Stop-Transcript | Out-Null

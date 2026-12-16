@@ -39,7 +39,7 @@ dualnet-roaming-kit/
 │       ├── DualNet-AutoTun.ps1                   # [Windows - Verified] 插拔/唤醒/锁屏解锁 Auto-TUN 主控制器
 │       ├── run-autotun-hidden.vbs                # [Windows - Verified] 无黑框静默启动封装
 │       ├── admin-stage2-prep.ps1                 # [Windows - Verified] iPhone-Roaming 网卡重命名 + UWP 回环豁免 + Stage0 备份
-│       ├── admin-stage3-commit.ps1               # [Windows - Verified] 网卡 Metric(10/500) + 动态程序探测漫游防偷跑防火墙
+│       ├── admin-stage3-commit.ps1               # [Windows - Verified] 网卡 Metric(10/500) + 漫游防偷跑防火墙 + USB 防休眠保护
 │       ├── install-autotun.ps1                   # [Windows - Verified] 普通用户 Auto-TUN 计划任务一键安装器
 │       ├── admin-rollback.ps1                    # [Windows - Verified] 管理员级状态核验与回滚
 │       └── user-rollback.ps1                     # [Windows - Verified] 一键完整回滚入口

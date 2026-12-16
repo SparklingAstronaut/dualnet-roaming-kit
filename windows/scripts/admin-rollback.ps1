@@ -281,6 +281,43 @@ try {
         }
     }
 
+    # 7. Restore USB Selective Suspend and Apple NIC PnPCapabilities if captured
+    $usbSnapPath = Join-Path $bk 'stage3-usb-power.json'
+    if (Test-Path -LiteralPath $usbSnapPath) {
+        try {
+            $usbSnap = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($usbSnapPath, [System.Text.Encoding]::UTF8))
+            if ($usbSnap.AdapterRegPath -and (Test-Path -LiteralPath $usbSnap.AdapterRegPath)) {
+                $regNow = Get-ItemProperty -LiteralPath $usbSnap.AdapterRegPath -ErrorAction Stop
+                if (-not $usbSnap.NetCfgInstanceId -or ([string]$regNow.NetCfgInstanceId).ToUpperInvariant() -eq ([string]$usbSnap.NetCfgInstanceId).ToUpperInvariant()) {
+                    if ($usbSnap.PnPCapabilitiesExisted) {
+                        Set-ItemProperty -LiteralPath $usbSnap.AdapterRegPath -Name 'PnPCapabilities' -Value ([int]$usbSnap.PriorPnPCapabilities) -Type DWord -ErrorAction Stop
+                    } else {
+                        Remove-ItemProperty -LiteralPath $usbSnap.AdapterRegPath -Name 'PnPCapabilities' -ErrorAction SilentlyContinue
+                    }
+                } else {
+                    $failures.Add("Skipped PnPCapabilities rollback: NetCfgInstanceId mismatch at $($usbSnap.AdapterRegPath).")
+                }
+            }
+            $schemeTarget = if ($usbSnap.SchemeGuid) { [string]$usbSnap.SchemeGuid } else { 'SCHEME_CURRENT' }
+            $usbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
+            $usbSetting  = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+            if ($null -ne $usbSnap.PriorAcIndex) {
+                & powercfg.exe /setacvalueindex $schemeTarget $usbSubgroup $usbSetting ([int]$usbSnap.PriorAcIndex) | Out-Null
+                if ($LASTEXITCODE -ne 0) { $failures.Add("powercfg /setacvalueindex rollback failed (exit $LASTEXITCODE).") }
+            }
+            if ($null -ne $usbSnap.PriorDcIndex) {
+                & powercfg.exe /setdcvalueindex $schemeTarget $usbSubgroup $usbSetting ([int]$usbSnap.PriorDcIndex) | Out-Null
+                if ($LASTEXITCODE -ne 0) { $failures.Add("powercfg /setdcvalueindex rollback failed (exit $LASTEXITCODE).") }
+            }
+            if ($null -ne $usbSnap.PriorAcIndex -or $null -ne $usbSnap.PriorDcIndex) {
+                & powercfg.exe /setactive $schemeTarget | Out-Null
+                if ($LASTEXITCODE -ne 0) { $failures.Add("powercfg /setactive rollback failed (exit $LASTEXITCODE).") }
+            }
+        } catch {
+            $failures.Add("USB power baseline restoration error: $($_.Exception.Message)")
+        }
+    }
+
     if ($failures.Count -gt 0) {
         throw "ROLLBACK_FAILED: $($failures -join '; ')"
     }

@@ -5,6 +5,7 @@
 *.zip
 *.tar.gz
 stage0-*.json
+stage3-*.json
 renamed-adapters.json
 guard-manifest.json
 uwp-added.txt
